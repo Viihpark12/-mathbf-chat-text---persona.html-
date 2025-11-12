@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>SSN Persona Chat Theme</title>
+	
+	<script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
+	<script src="https://cdn.jsdelivr.net/npm/vue-async-computed@3.9.0/dist/vue-async-computed.min.js"></script>
+	<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/2.1.2/TweenMax.min.js"></script>
+	
+	<style>
+		@import url('https://fonts.googleapis.com/css?family=Source+Sans+Pro&display=swap');
+
+		html {
+			/* Cor de Fundo Vermelha, invisível no OBS se você marcar "Shutdown source when not visible" */
+			background: #cc0000; 
+			font-family: 'Source Sans Pro', sans-serif;
+			font-weight: 700;
+		}
+
+		body {
+			max-width: 600px;
+			margin: auto;
+		}
+
+		/* Classe para espelhar o balão para o remetente local (você) */
+		.flipX {
+			transform: scaleX(-1);
+			transform-origin: center;
+		}
+		
+		/* Estilo para garantir que o texto hack de medição não seja visível */
+		#hackText {
+			position: absolute;
+			visibility: hidden;
+			white-space: nowrap;
+			/* Aplica a fonte e tamanho para medir corretamente */
+			font-family: 'Source Sans Pro', sans-serif;
+			font-weight: 700;
+			line-height: 1.5em; /* Usado no cálculo do containerHeight */
+			font-size: 14px; /* Default, será ajustado via JS/Vue se necessário */
+		}
+
+		/* Garante que o container principal se expanda */
+		#chat-thread {
+			min-height: 100vh;
+			display: flex;
+			flex-direction: column-reverse; /* Para que novas mensagens fiquem embaixo */
+		}
+	</style>
+
+</head>
+<body>
+
+	<script type="text/x-template" id="chat-message">
+		<div :class="{ flipX: !remote }" :style="style" class="chat-message">
+			
+			<span id="hackText" ref="hackText" :style="{ fontSize: fontSize + 'px' }">{{ hackText }}</span>
+
+			<svg 
+				:width="messageBox.origin.x + messageBox.centerWidth + messageBox.rightWidth + messageBox.border.right" 
+				:height="viewBoxHeight"
+				:viewBox="`0 0 ${messageBox.origin.x + messageBox.centerWidth + messageBox.rightWidth + messageBox.border.right} ${viewBoxHeight}`"
+			>
+				<polygon :points="containerBorderPoints" :fill="secondaryColor" />
+				
+				<polyline :points="containerTailBorderPoints" :fill="secondaryColor" />
+
+				<polygon :points="containerPoints" :fill="primaryColor" />
+				
+				<polyline :points="containerTailPoints" :fill="primaryColor" />
+				
+				<text :fill="secondaryColor" :font-size="fontSize" :line-height="lineHeight" dominant-baseline="text-before-edge">
+					<tspan v-for="(line, index) in wrappedMessage" 
+						:key="index"
+						:x="textOffset.x"
+						:y="textOffset.y + index * fontSize * lineHeight"
+					>
+						{{ line.text }}
+					</tspan>
+				</text>
+			</svg>
+		</div>
+	</script>
+	
+	<div id="chat">
+		<div id="chat-thread">
+			<ChatMessage
+				v-for="(message, index) in messages"
+				:key="index"
+				:message="message.text"
+				:remote="!message.isLocal"
+				ref="chatMessages"
+			/>
+		</div>
+	</div>
+
+	<script>
+		// --- Inclusão do async-computed (necessário para o wrappedMessage) ---
+		Vue.use(AsyncComputed)
+
+		// --- Componente CHATMESSAGE ---
+		const ChatMessage = {
+			template: '#chat-message',
+			props: {
+				message: { type: String, required: true },
+				remote: { type: Boolean, default: false },
+				fontSize: { type: Number, default: 14 },
+				lineHeight: { type: Number, default: 1.5 }
+			},
+			data () {
+				return {
+					hackText: '',
+					style: { opacity: 0 }
+				}
+			},
+			// Definimos messageBox como data() para que 'centerWidth' possa ser modificado
+			// pelo wrappedMessage (hacky, mas funcional).
+			data () {
+				return {
+					hackText: '',
+					style: { opacity: 0 },
+					// Valores iniciais do messageBox (serão usados como base)
+					messageBoxData: {
+						origin: {
+							x: this.remote ? 130 : 60,
+							y: 20
+						},
+						centerWidth: 300,
+						leftWidth: 10,
+						rightWidth: 20,
+						slantHeight: 5,
+						border: {
+							normal: 4,
+							left: 15,
+							right: 35
+						}
+					}
+				}
+			},
+			computed: {
+				// Retorna os dados do balão (agora vindo de data, para ser mutável)
+				messageBox() {
+					return this.messageBoxData;
+				},
+				textOffset () {
+					return {
+						x: 15, // Left padding.
+						y: this.messageBox.origin.y + this.fontSize * this.lineHeight / 4
+					}
+				},
+				// ... (ContainerPoints e outros cálculos permanecem os mesmos) ...
+				containerPoints () {
+					return [
+						{ x: this.messageBox.origin.x, y: this.messageBox.origin.y },
+						{ x: this.messageBox.origin.x + this.messageBox.centerWidth + this.messageBox.rightWidth, y: this.messageBox.origin.y },
+						{ x: this.messageBox.origin.x + this.messageBox.centerWidth, y: this.messageBox.origin.y + this.containerHeight + this.messageBox.slantHeight },
+						{ x: this.messageBox.origin.x - this.messageBox.leftWidth, y: this.messageBox.origin.y + this.containerHeight }
+					].map(p => `${p.x},${p.y}`).join(' ')
+				},
+				containerBorderPoints () {
+					return [
+						{ x: this.messageBox.origin.x - this.messageBox.border.normal, y: this.messageBox.origin.y - this.messageBox.border.normal },
+						{ x: this.messageBox.origin.x + this.messageBox.centerWidth + this.messageBox.border.right, y: this.messageBox.origin.y - this.messageBox.border.normal },
+						{ x: this.messageBox.origin.x + this.messageBox.centerWidth + this.messageBox.border.normal, y: this.messageBox.origin.y + this.containerHeight + this.messageBox.border.normal + this.messageBox.slantHeight },
+						{ x: this.messageBox.origin.x - this.messageBox.border.left, y: this.messageBox.origin.y + this.containerHeight + this.messageBox.border.normal }
+					].map(p => `${p.x},${p.y}`).join(' ')
+				},
+				containerTailPoints () {
+					return [
+						{ x: this.messageBox.origin.x - 33, y: this.messageBox.origin.y + this.containerHeight / 2 + 8 },
+						{ x: this.messageBox.origin.x - 17, y: this.messageBox.origin.y + this.containerHeight / 2 - 10 },
+						{ x: this.messageBox.origin.x - 12, y: this.messageBox.origin.y + this.containerHeight / 2 - 4 },
+						{ x: this.messageBox.origin.x, y: this.messageBox.origin.y + this.containerHeight / 2 - 10 },
+						{ x: this.messageBox.origin.x, y: this.messageBox.origin.y + this.containerHeight / 2 + 5 },
+						{ x: this.messageBox.origin.x - 18, y: this.messageBox.origin.y + this.containerHeight / 2 + 10 },
+						{ x: this.messageBox.origin.x - 22, y: this.messageBox.origin.y + this.containerHeight / 2 + 5 }
+					].map(p => `${p.x},${p.y}`).join(' ')
+				},
+				containerTailBorderPoints () {
+					return [
+						{ x: this.messageBox.origin.x - 40, y: this.messageBox.origin.y + this.containerHeight / 2 + 12 },
+						{ x: this.messageBox.origin.x - 15, y: this.messageBox.origin.y + this.containerHeight / 2 - 16 },
+						{ x: this.messageBox.origin.x - 12, y: this.messageBox.origin.y + this.containerHeight / 2 - 10 },
+						{ x: this.messageBox.origin.x, y: this.messageBox.origin.y + this.containerHeight / 2 - 15 },
+						{ x: this.messageBox.origin.x, y: this.messageBox.origin.y + this.containerHeight / 2 + 10 },
+						{ x: this.messageBox.origin.x - 20, y: this.messageBox.origin.y + this.containerHeight / 2 + 15 },
+						{ x: this.messageBox.origin.x - 24, y: this.messageBox.origin.y + this.containerHeight / 2 + 10 }
+					].map(p => `${p.x},${p.y}`).join(' ')
+				},
+				containerHeight () {
+					// ... (Cálculo da altura permanece o mesmo) ...
+					let height = this.fontSize * this.lineHeight * this.wrappedMessage.length
+					return height + this.fontSize * this.lineHeight
+				},
+				viewBoxHeight () {
+					return this.containerHeight + this.messageBox.origin.y * 2
+				},
+				primaryColor () {
+					return this.remote ? 'white' : 'black'
+				},
+				secondaryColor () {
+					return this.remote ? 'black' : 'white'
+				}
+			},
+			asyncComputed: {
+				wrappedMessage: {
+					async get () {
+						const words = this.message.split(/\s+/)
+						const lines = []
+						let line = []
+						
+						// Resetamos o centerWidth para a medição, caso ele tenha sido ajustado antes
+						this.messageBoxData.centerWidth = this.remote ? 300 : 300; 
+
+						while (words.length > 0) {
+							line.push(words.shift())
+							this.hackText = line.join(' ')
+							
+							// Await para garantir que o hackTextWidth meça o texto atual
+							let currentWidth = await this.hackTextWidth(); 
+							
+							if (currentWidth > this.messageBox.centerWidth) {
+								words.unshift(line.pop())
+								lines.push({ text: line.join(' ') })
+								line = []
+							}
+						}
+						lines.push({ text: line.join(' ') })
+
+						if (lines.length === 1) {
+							// Se for uma linha, ajustamos o centerWidth para ser fluido
+							// NOTE: Modificamos a propriedade 'data' diretamente
+							this.messageBoxData.centerWidth = (await this.hackTextWidth()) + this.textOffset.x * 2 
+						}
+						return lines
+					},
+					default: []
+				}
+			},
+			methods: {
+				async hackTextWidth () {
+					// Espera até que o elemento de medição esteja no DOM
+					while (!this.$refs.hackText) {
+						await Vue.nextTick()
+					}
+					// Espera por outra atualização do Vue para garantir que o innerHTML foi sincronizado
+					await Vue.nextTick() 
+
+					// O hackText pode estar na DOM, mas o innerHTML pode estar atrasado.
+					// O SSN pode ter um tempo de atraso de 100ms
+					// Usamos o console.log para debug, mas retornamos clientWidth se estiver ok
+					if (this.$refs.hackText.innerHTML === this.hackText) {
+						return this.$refs.hackText.clientWidth
+					} else {
+						// Caso o hackText não tenha o texto esperado, retorna 0 (ou um valor padrão)
+						return 0 
+					}
+				}
+			},
+			mounted () {
+				// Animação de fade-in
+				TweenMax.to(this.style, 1, {
+					opacity: 1,
+					ease: Power3.easeOut
+				})
+			}
+		}
+
+		// --- Instância CHATTHREAD (Adaptada para SSN) ---
+		const ChatThread = new Vue({
+			el: '#chat',
+			components: { ChatMessage },
+			data () {
+				return {
+					messages: [], // Array de mensagens reais
+					// O SSN injeta a função 'socialStream' globalmente para enviar mensagens
+					// Exemplo de uma mensagem do SSN:
+					// { text: "Hello", from: "Ninja", type: "twitch", isLocal: false, timestamp: ... }
+					socialStream: window.socialStream // Referência à API do SSN
+				}
+			},
+			watch: {
+				// Rola para baixo quando uma nova mensagem é adicionada
+				async messages (newMessages, oldMessages) {
+					await Vue.nextTick()
+					const scrollableElement = document.getElementById('chat-thread')
+					if (scrollableElement) {
+						// Rola suavemente para o final
+						TweenMax.to(scrollableElement, 1, { 
+							scrollTo: { y: scrollableElement.scrollHeight }, 
+							ease: Power3.easeOut 
+						});
+					}
+				}
+			},
+			methods: {
+				// Função chamada pelo SSN quando uma nova mensagem chega
+				onNewMessage(msg) {
+					// Adiciona a mensagem ao array de mensagens (simplesmente ignorando a fila)
+					this.messages.push(msg);
+				}
+			},
+			mounted () {
+				// 1. Conexão com o Social Stream Ninja
+				if (window.socialStream) {
+					// O SSN injeta mensagens através deste evento (geralmente)
+					window.socialStream.on('chat', this.onNewMessage);
+					
+					// Adiciona um listener global para mensagens (depende de como o SSN expõe)
+					window.addEventListener('socialstream:message', (event) => {
+						this.onNewMessage(event.detail);
+					});
+
+					console.log('Social Stream Ninja listener ativado.');
+				} else {
+					console.warn('Social Stream Ninja API (window.socialStream) não encontrada. Usando dados de teste.');
+					// Se o SSN não estiver carregado, adicionamos algumas mensagens de teste
+					this.messages.push({ text: 'Starting Chat Thread...', isLocal: false });
+					this.messages.push({ text: 'Hello, this is a test message from a remote source!', isLocal: false });
+					this.messages.push({ text: 'This is my local response, check out the color and flip!', isLocal: true });
+					
+					// Simulação de tempo para testes:
+					setTimeout(() => this.messages.push({ text: 'The SVG bubble and word wrap is working!', isLocal: false }), 2000);
+					setTimeout(() => this.messages.push({ text: 'If you want to head over to the palace today, Kamoshida needs to atone for his actions...', isLocal: true }), 4000);
+					setTimeout(() => this.messages.push({ text: 'Whoooaaa! Looking cool, Joker!', isLocal: false }), 6000);
+				}
+
+				// Remove a limitação de 600px no body para permitir que o chat ocupe a largura total
+				document.body.style.maxWidth = 'none';
+				document.body.style.margin = '0';
+			}
+		});
+	</script>
+
+</body>
+</html>
